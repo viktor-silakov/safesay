@@ -32,6 +32,24 @@ final class SafesayTests: XCTestCase {
         XCTAssertEqual(jobs.last?.arguments, ["second"])
     }
 
+    func testQueueKeepsFiveNewestJobsIncludingExistingBacklog() throws {
+        let home = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let storage = Storage(home: home)
+        try privateDirectory(storage.queueDirectory)
+        let job = Data(#"{"arguments":["queued"]}"#.utf8)
+        for id in UInt64(1)...8 {
+            try job.write(to: storage.jobPath(id))
+        }
+
+        try storage.withQueueLock {
+            let retained = try storage.keepNewestJobs(storage.pendingJobs())
+            XCTAssertEqual(retained.map(\.lastPathComponent), (4...8).map { storage.jobPath($0).lastPathComponent })
+        }
+        try storage.enqueue(SpeechArguments(["new"]).job())
+        XCTAssertEqual(try storage.queueEntries().map(\.id), Array(5...9))
+    }
+
     func testLegacyJobsExpireAndIDsAreNotReusedAfterCancellation() throws {
         let home = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: home) }

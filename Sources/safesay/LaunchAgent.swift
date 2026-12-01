@@ -100,7 +100,8 @@ struct LaunchAgent {
 
     private func processNext(speaker: Speaker) throws {
         let entry = try storage.withQueueLock { () throws -> QueueEntry? in
-            guard let path = try storage.pendingJobs().first else { return nil }
+            let pending = try storage.pendingJobs()
+            guard let path = try storage.keepNewestJobs(pending).first else { return nil }
             do {
                 return try storage.readJob(path)
             } catch is DecodingError {

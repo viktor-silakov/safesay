@@ -38,6 +38,7 @@ struct QueueEntry {
 }
 
 struct Storage {
+    private static let queueLimit = 5
     let home: URL
     let configDirectory: URL
     let stateDirectory: URL
@@ -82,7 +83,8 @@ struct Storage {
     func enqueue(_ job: SpeechJob) throws {
         try privateDirectory(queueDirectory)
         try withQueueLock {
-            let lastPending = try pendingJobs().last.flatMap(jobID) ?? 0
+            let pending = try pendingJobs()
+            let lastPending = pending.last.flatMap(jobID) ?? 0
             let lastAssigned = try lastAssignedJobID()
             let (sequence, overflow) = max(lastPending, lastAssigned).addingReportingOverflow(1)
             if overflow { throw SafesayError("The queue has run out of job IDs.") }
@@ -90,8 +92,18 @@ struct Storage {
             let stage = stateDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: stage) }
             try encode(job).write(to: stage, options: .atomic)
-            try FileManager.default.moveItem(at: stage, to: jobPath(sequence))
+            let path = jobPath(sequence)
+            try FileManager.default.moveItem(at: stage, to: path)
+            _ = try keepNewestJobs(pending + [path])
         }
+    }
+
+    // Call with the queue lock held and paths ordered by job ID.
+    func keepNewestJobs(_ paths: [URL]) throws -> ArraySlice<URL> {
+        for path in paths.dropLast(Self.queueLimit) {
+            try FileManager.default.removeItem(at: path)
+        }
+        return paths.suffix(Self.queueLimit)
     }
 
     func withQueueLock<T>(_ action: () throws -> T) throws -> T {

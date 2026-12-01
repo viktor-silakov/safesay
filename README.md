@@ -35,6 +35,8 @@ File output (`-o`) and queries such as `-v '?'` run immediately. Use `safesay -f
 
 ## Queue and playback
 
+The background queue keeps the five most recently submitted jobs and plays them oldest first. Older jobs are dropped, including when the worker picks up a backlog after a restart. If an older job is playing when it is dropped, playback stops.
+
 - `safesay --queue` lists queued jobs with their IDs, ages, and text previews.
 - `safesay --cancel 3` cancels job `3`.
 - `safesay --clear-queue` cancels all queued jobs.
