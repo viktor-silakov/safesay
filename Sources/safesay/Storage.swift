@@ -48,6 +48,7 @@ struct Storage {
     private var configLock: URL { configDirectory.appendingPathComponent("config.lock") }
     private var queueLock: URL { stateDirectory.appendingPathComponent("queue.lock") }
     private var queueSequence: URL { stateDirectory.appendingPathComponent("queue-sequence") }
+    private var playbackMarker: URL { stateDirectory.appendingPathComponent("playing-job") }
     var speechLock: URL { stateDirectory.appendingPathComponent("speech.lock") }
 
     init(home: URL) {
@@ -100,10 +101,29 @@ struct Storage {
 
     // Call with the queue lock held and paths ordered by job ID.
     func keepNewestJobs(_ paths: [URL]) throws -> ArraySlice<URL> {
-        for path in paths.dropLast(Self.queueLimit) {
+        let playing = try? String(contentsOf: playbackMarker, encoding: .utf8)
+        let waiting = paths.filter { $0.lastPathComponent != playing }
+        for path in waiting.dropLast(Self.queueLimit) {
             try FileManager.default.removeItem(at: path)
         }
-        return paths.suffix(Self.queueLimit)
+        return waiting.suffix(Self.queueLimit)
+    }
+
+    func protectPlayback(id: UInt64) throws -> Bool {
+        try withQueueLock {
+            let path = jobPath(id)
+            guard FileManager.default.fileExists(atPath: path.path) else { return false }
+            try Data(path.lastPathComponent.utf8).write(to: playbackMarker, options: .atomic)
+            return true
+        }
+    }
+
+    // Call with the queue lock held.
+    func clearPlaybackMarker() throws {
+        do {
+            try FileManager.default.removeItem(at: playbackMarker)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+        }
     }
 
     func withQueueLock<T>(_ action: () throws -> T) throws -> T {

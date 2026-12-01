@@ -35,7 +35,7 @@ File output (`-o`) and queries such as `-v '?'` run immediately. Use `safesay -f
 
 ## Queue and playback
 
-The background queue keeps the five most recently submitted jobs and plays them oldest first. Older jobs are dropped, including when the worker picks up a backlog after a restart. If an older job is playing when it is dropped, playback stops.
+The background queue keeps the five newest waiting jobs and plays them oldest first. Older waiting jobs are dropped, including when the worker picks up a backlog after a restart. A job that has already started is exempt from the limit while the worker handles it.
 
 - `safesay --queue` lists queued jobs with their IDs, ages, and text previews.
 - `safesay --cancel 3` cancels job `3`.
@@ -50,7 +50,7 @@ A phrase expires after two hours of waiting by default. Add `--ttl` before the `
 safesay --ttl 5m 'Task complete'
 ```
 
-Pausing speech interrupts the current phrase. It starts again from the beginning after you resume, provided it has time left to wait. Lifetimes continue to count down while speech is paused.
+Pausing speech interrupts the current phrase. An interrupted phrase starts again from the beginning after speech has been allowed for half a second, provided it has time left to wait. Lifetimes continue to count down while speech is paused.
 
 ## Short options
 

@@ -50,6 +50,22 @@ final class SafesayTests: XCTestCase {
         XCTAssertEqual(try storage.queueEntries().map(\.id), Array(5...9))
     }
 
+    func testQueueOverflowPreservesStartedJobUntilExplicitCancellation() throws {
+        let home = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let storage = Storage(home: home)
+        let job = try SpeechArguments(["queued"]).job()
+        try storage.enqueue(job)
+        XCTAssertTrue(try storage.protectPlayback(id: 1))
+        for _ in 2...8 {
+            try storage.enqueue(job)
+        }
+        XCTAssertEqual(try storage.queueEntries().map(\.id), [1, 4, 5, 6, 7, 8])
+        XCTAssertEqual(try storage.cancelJobs(id: 1), 1)
+        XCTAssertFalse(try storage.protectPlayback(id: 1))
+        XCTAssertEqual(try storage.queueEntries().map(\.id), [4, 5, 6, 7, 8])
+    }
+
     func testLegacyJobsExpireAndIDsAreNotReusedAfterCancellation() throws {
         let home = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: home) }
@@ -130,9 +146,9 @@ final class SafesayTests: XCTestCase {
                               configuration: { Configuration() })
         let script = #": > "$1"; exec /bin/sleep 2"#
         let job = SpeechJob(arguments: ["-c", script, "sh", started.path], input: nil)
-        let result = try speaker.speak(job, until: Date().addingTimeInterval(5)) {
+        let result = try speaker.speak(job, until: Date().addingTimeInterval(5), cancelled: {
             FileManager.default.fileExists(atPath: started.path)
-        }
+        })
         XCTAssertTrue(FileManager.default.fileExists(atPath: started.path))
         XCTAssertNil(result)
     }
@@ -153,9 +169,9 @@ final class SafesayTests: XCTestCase {
                 initialProbe = false
                 return [allowed, blocked]
             }
-            if logText == "started\n", interruptedProbes < 2 {
+            if logText == "started\n", interruptedProbes < 3 {
                 interruptedProbes += 1
-                return [allowed, blocked]
+                return interruptedProbes == 2 ? [allowed] : [allowed, blocked]
             }
             observedTwoStarts = observedTwoStarts || logText == "started\nstarted\n"
             return [allowed]
@@ -168,7 +184,7 @@ final class SafesayTests: XCTestCase {
         let job = SpeechJob(arguments: ["-c", script, "sh", log.path], input: Data("phrase\n".utf8))
         XCTAssertEqual(try speaker.speak(job, until: Date().addingTimeInterval(5)), 0)
         XCTAssertTrue(observedTwoStarts)
-        XCTAssertEqual(interruptedProbes, 2)
+        XCTAssertEqual(interruptedProbes, 3)
         XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "started\nstarted\nphrase\n")
     }
 

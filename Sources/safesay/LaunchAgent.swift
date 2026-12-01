@@ -100,6 +100,7 @@ struct LaunchAgent {
 
     private func processNext(speaker: Speaker) throws {
         let entry = try storage.withQueueLock { () throws -> QueueEntry? in
+            try storage.clearPlaybackMarker()
             let pending = try storage.pendingJobs()
             guard let path = try storage.keepNewestJobs(pending).first else { return nil }
             do {
@@ -113,7 +114,10 @@ struct LaunchAgent {
         }
         guard let entry else { return }
         let path = storage.jobPath(entry.id)
-        let status = try speaker.speak(entry.job, until: entry.expiresAt) {
+        defer { try? storage.withQueueLock { try storage.clearPlaybackMarker() } }
+        let status = try speaker.speak(entry.job, until: entry.expiresAt, preparePlayback: {
+            try storage.protectPlayback(id: entry.id)
+        }) {
             !FileManager.default.fileExists(atPath: path.path)
         }
         if let status, status != 0 { report("say exited with status \(status) for job \(entry.id).") }

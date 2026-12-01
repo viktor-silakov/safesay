@@ -134,15 +134,28 @@ struct Speaker {
     var pollInterval: TimeInterval = 0.05
     let configuration: () throws -> Configuration
 
-    func speak(_ job: SpeechJob, until deadline: Date, cancelled: () -> Bool = { false }) throws -> Int32? {
+    func speak(_ job: SpeechJob, until deadline: Date, preparePlayback: () throws -> Bool = { true },
+               cancelled: () -> Bool = { false }) throws -> Int32? {
         guard deadline > Date(), !cancelled() else { return nil }
         let input = try job.input.map(anonymousInput)
         defer { try? input?.close() }
 
+        var retrying = false
+        var clearSince: TimeInterval?
         while deadline > Date() && !cancelled() {
             guard canSpeak() else {
+                clearSince = nil
                 Thread.sleep(forTimeInterval: min(0.2, max(0, deadline.timeIntervalSinceNow)))
                 continue
+            }
+            if retrying {
+                let now = ProcessInfo.processInfo.systemUptime
+                let start = clearSince ?? now
+                clearSince = start
+                if now - start < 0.5 {
+                    Thread.sleep(forTimeInterval: min(pollInterval, max(0, deadline.timeIntervalSinceNow)))
+                    continue
+                }
             }
 
             try input?.seek(toOffset: 0)
@@ -151,6 +164,7 @@ struct Speaker {
             say.executableURL = URL(fileURLWithPath: executable)
             say.arguments = job.arguments
             say.standardInput = input ?? FileHandle.nullDevice
+            guard try preparePlayback(), deadline > Date(), !cancelled() else { return nil }
             try say.run()
             speechPID = say.processIdentifier
 
@@ -168,6 +182,8 @@ struct Speaker {
             if !interrupted {
                 return say.terminationReason == .exit ? say.terminationStatus : 128 + say.terminationStatus
             }
+            retrying = true
+            clearSince = nil
         }
         return nil
     }
