@@ -129,6 +129,10 @@ func forwardTerminationSignals() {
 }
 
 struct Speaker {
+    private enum PlaybackPermission {
+        case allowed, paused, blocked
+    }
+
     var executable = "/usr/bin/say"
     var microphoneUsers = Microphone.users
     var pollInterval: TimeInterval = 0.05
@@ -143,7 +147,7 @@ struct Speaker {
         var retrying = false
         var clearSince: TimeInterval?
         while deadline > Date() && !cancelled() {
-            guard canSpeak() else {
+            guard playbackPermission() == .allowed else {
                 clearSince = nil
                 Thread.sleep(forTimeInterval: min(0.2, max(0, deadline.timeIntervalSinceNow)))
                 continue
@@ -169,9 +173,12 @@ struct Speaker {
             speechPID = say.processIdentifier
 
             var interrupted = false
+            var captureInterrupted = false
             while say.isRunning {
-                if cancelled() || !canSpeak() {
+                let permission = playbackPermission()
+                if cancelled() || permission != .allowed {
                     interrupted = say.isRunning
+                    captureInterrupted = permission == .blocked
                     if interrupted { kill(say.processIdentifier, SIGKILL) }
                     break
                 }
@@ -182,18 +189,21 @@ struct Speaker {
             if !interrupted {
                 return say.terminationReason == .exit ? say.terminationStatus : 128 + say.terminationStatus
             }
+            if captureInterrupted && !cancelled() { return 130 }
             retrying = true
             clearSince = nil
         }
         return nil
     }
 
-    private func canSpeak() -> Bool {
-        guard let config = try? configuration(), !config.paused,
-              let users = try? microphoneUsers() else { return false }
-        return users.allSatisfy { user in
+    private func playbackPermission() -> PlaybackPermission {
+        guard let config = try? configuration() else { return .blocked }
+        if config.paused { return .paused }
+        guard let users = try? microphoneUsers() else { return .blocked }
+        let allowed = users.allSatisfy { user in
             user.identifier.map(config.allowedApps.contains) ?? false
         }
+        return allowed ? .allowed : .blocked
     }
 
     private func anonymousInput(_ data: Data) throws -> FileHandle {

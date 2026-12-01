@@ -153,15 +153,13 @@ final class SafesayTests: XCTestCase {
         XCTAssertNil(result)
     }
 
-    func testSpeakerWaitsAndReplaysWhenCaptureStarts() throws {
+    func testSpeakerWaitsAndDropsPhraseWhenCaptureStarts() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let log = directory.appendingPathComponent("speech.log")
         let allowed = MicrophoneUser(pid: 10, identifier: "example.allowed")
         let blocked = MicrophoneUser(pid: 20, identifier: "example.blocked")
         var initialProbe = true
-        var interruptedProbes = 0
-        var observedTwoStarts = false
         let speaker = Speaker(executable: "/bin/sh", microphoneUsers: {
             let logText = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
             if initialProbe {
@@ -169,12 +167,7 @@ final class SafesayTests: XCTestCase {
                 initialProbe = false
                 return [allowed, blocked]
             }
-            if logText == "started\n", interruptedProbes < 3 {
-                interruptedProbes += 1
-                return interruptedProbes == 2 ? [allowed] : [allowed, blocked]
-            }
-            observedTwoStarts = observedTwoStarts || logText == "started\nstarted\n"
-            return [allowed]
+            return logText.isEmpty ? [allowed] : [allowed, blocked]
         }, pollInterval: 0.01, configuration: {
             var config = Configuration()
             config.allowedApps = ["example.allowed"]
@@ -182,10 +175,8 @@ final class SafesayTests: XCTestCase {
         })
         let script = #"printf 'started\n' >> "$1"; /bin/sleep 0.4; cat >> "$1""#
         let job = SpeechJob(arguments: ["-c", script, "sh", log.path], input: Data("phrase\n".utf8))
-        XCTAssertEqual(try speaker.speak(job, until: Date().addingTimeInterval(5)), 0)
-        XCTAssertTrue(observedTwoStarts)
-        XCTAssertEqual(interruptedProbes, 3)
-        XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "started\nstarted\nphrase\n")
+        XCTAssertEqual(try speaker.speak(job, until: Date().addingTimeInterval(5)), 130)
+        XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "started\n")
     }
 
     private func temporaryDirectory() throws -> URL {

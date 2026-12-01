@@ -50,7 +50,7 @@ A phrase expires after two hours of waiting by default. Add `--ttl` before the `
 safesay --ttl 5m 'Task complete'
 ```
 
-Pausing speech interrupts the current phrase. An interrupted phrase starts again from the beginning after speech has been allowed for half a second, provided it has time left to wait. Lifetimes continue to count down while speech is paused.
+Pausing speech interrupts the current phrase. It restarts after speech has been allowed for half a second, provided it has time left to wait. Lifetimes continue to count down while speech is paused.
 
 ## Short options
 
@@ -75,7 +75,7 @@ safesay --clear-allowed
 
 `--allow-current` adds all apps currently using audio input. `--mic-status` shows their IDs and whether each app is allowed. `--list-allowed` displays all saved exceptions. Use `--remove-allowed` to remove one entry or `--clear-allowed` to remove them all.
 
-Speech waits as long as Core Audio reports an active input from any app outside the exception list. If an app outside the list starts recording mid-phrase, `safesay` stops `say` at the next microphone check and repeats the phrase from the beginning when speech is allowed again. Muting a call may leave audio input active. A browser exception applies to the entire browser.
+Speech waits as long as Core Audio reports an active input from any app outside the exception list. If an app outside the list starts recording mid-phrase, `safesay` stops playback at the next microphone check and skips the rest of that phrase. In foreground mode this returns exit code 130. Muting a call may leave audio input active. A browser exception applies to the entire browser.
 
 [Configuration, troubleshooting, and uninstalling](docs/configuration.md)
 
